@@ -1,0 +1,46 @@
+name: Build
+
+# Build every module of the library and check what it trusts.
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the library
+    runs-on:
+      - runs-on=${{ github.run_id }}-${{ github.run_attempt }}-build/runner=16cpu-linux-x64/volume=80gb
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Lean
+        uses: leanprover/lean-action@v1.6.0
+        with:
+          auto-config: "false"
+          build: "false"
+          test: "false"
+          use-mathlib-cache: "false"
+          use-github-cache: "false"
+
+      - name: Build
+        run: lake build
+
+      - name: Check what the library trusts
+        run: |
+          set -euo pipefail
+          mapfile -t modules < <(find LinuxUserProofs -name '*.lean' | sed 's/\.lean$//; s|/|.|g' | sort)
+          lake env lean --run .lake/packages/linux-user/tools/check_trust.lean -replay -roots LinuxUserProofs "${modules[@]}"
+
+      - name: Require that the build changed no tracked file
+        run: test -z "$(git status --porcelain)"
